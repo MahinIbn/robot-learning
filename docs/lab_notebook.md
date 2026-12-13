@@ -1,0 +1,24 @@
+# Lab notebook
+
+Dated, append-only. Record what was run, what was seen and what was decided, including dead ends.
+
+## 2026-12-13
+
+**Novelty check.** LIBERO-PRO, LIBERO-Plus, LangGap and LIBERO-MAX together cover same-scene instruction changes and blank instructions, but report success only. None records *which* task was executed instead, times action divergence, trains a language-blind baseline, or analyses statistical power. These four became the study's contribution. Notes: `related_work.md`.
+
+**Environment.** LeRobot 0.4.4, torch 2.10 (CPU), Python 3.10, WSL2 Ubuntu 22.04. `lerobot[libero]` needs `linux-libc-dev` and `python3.10-dev` to build `evdev` (a teleoperation dependency we don't use).
+
+**Goal checker.** All 10 LIBERO-Goal BDDL goals resolve against every task's scene (same object names). No goal is true after reset for init states 0–2 of any task. Note: task 3 "open the top drawer and put the bowl inside" checks only `(in bowl top_region)`, not the drawer being open.
+
+**Checkpoint config.** `HuggingFaceVLA/smolvla_libero` has `n_action_steps=1`, `chunk_size=50`, 10 flow steps, language padded to the longest instruction in the batch (max 48 tokens). It replans every control step, so a 300-step episode is 300 forward passes. *Possible source of the 44% (LangGap) vs ~91% gap if evaluations differed on this setting. Check in H1.*
+
+**CPU cost.** 15.8 s per control step, batch 1, 12-core CPU. A full episode would take about 80 minutes. CPU is for debugging only.
+
+**Wrapper behaviour.** LeRobot's `LiberoEnv.step` auto-resets when the env's *own* BDDL goal succeeds. In a swap episode, the run would silently reset if the policy completed the init-source task. The rollout therefore steps the raw LIBERO env.
+
+**Determinism.**
+- Same episode, same batch size: bit-identical actions (max |Δ| = 0.0).
+- Same episode at batch size 1 vs 2: max |Δa| = 0.0187 over 3 steps, the **same value whether the partner had the same or a different instruction**. So the dependence is on batch *size*, not batch content. Likely cause: low-precision kernels in the VLM backbone choosing different reduction orders by batch size.
+- Fix: pad every batch to a fixed size with throwaway copies, and keep batches homogeneous in instruction.
+- Verified: at batch size 2, episode A's actions are bit-identical with partner C (same instruction) or partner B (different instruction): max |Δ| = 0.0. Caveat: B's and A's instructions probably tokenize to the same length, so padding effects weren't really tested. Instruction-homogeneous batching stays as a safeguard.
+- **Implication beyond this project:** `lerobot-eval` success rates may depend on `--eval.batch_size`. Worth one controlled measurement (same 50 episodes at batch 1 vs 10) as a side result.

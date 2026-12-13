@@ -36,7 +36,9 @@ def wilson_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
     denom = 1 + z**2 / n
     centre = (p + z**2 / (2 * n)) / denom
     half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
-    return (max(0.0, centre - half), min(1.0, centre + half))
+    lo = 0.0 if k == 0 else max(0.0, centre - half)
+    hi = 1.0 if k == n else min(1.0, centre + half)
+    return (float(lo), float(hi))
 
 
 def clopper_pearson_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
@@ -149,8 +151,9 @@ def mutual_information(counts: np.ndarray, miller_madow: bool = True) -> float:
         kx = int((px > 0).sum())
         ky = int((py > 0).sum())
         kxy = int((pxy > 0).sum())
-        # bias of H estimate is (k-1)/(2n ln2); MI = Hx + Hy - Hxy
-        mi -= ((kx - 1) + (ky - 1) - (kxy - 1)) / (2 * n * np.log(2))
+        # Plug-in entropy underestimates H by ~(k-1)/(2n ln2), so each
+        # corrected H adds that term. MI = Hx + Hy - Hxy, hence:
+        mi += ((kx - 1) + (ky - 1) - (kxy - 1)) / (2 * n * np.log(2))
     return max(0.0, float(mi))
 
 

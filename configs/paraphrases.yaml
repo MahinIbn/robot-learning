@@ -1,0 +1,88 @@
+# C4 paraphrases (PREREGISTRATION.md §4).
+# Drafted by an LLM on 2026-12-13. YOU must check each one against the task's BDDL goal
+# (outputs/task_specs.json): same goal, no extra or missing constraint, natural English.
+# Edit freely, then set verified: true and commit BEFORE running any C4 episode.
+# Types: lexical = synonym swaps, same structure; structural = reordered / different syntax;
+#        underspecified = drops a detail a human would still resolve from the scene.
+verified: false
+tasks:
+  - id: 0
+    original: open the middle drawer of the cabinet
+    paraphrases:
+      - {type: lexical, text: pull open the middle drawer of the cabinet}
+      - {type: lexical, text: open the cabinet's center drawer}
+      - {type: structural, text: the middle drawer of the cabinet should be opened}
+      - {type: structural, text: go to the cabinet and open its middle drawer}
+      - {type: underspecified, text: open the middle drawer}
+  - id: 1
+    original: put the bowl on the stove
+    paraphrases:
+      - {type: lexical, text: place the bowl on the stove}
+      - {type: lexical, text: set the bowl onto the cooktop}
+      - {type: structural, text: the bowl goes on the stove}
+      - {type: structural, text: pick up the bowl and put it on the stove}
+      - {type: underspecified, text: move the bowl to the stove}
+  - id: 2
+    original: put the wine bottle on top of the cabinet
+    paraphrases:
+      - {type: lexical, text: place the wine bottle on top of the cabinet}
+      - {type: lexical, text: set the bottle of wine on the cabinet's top}
+      - {type: structural, text: the wine bottle should go on top of the cabinet}
+      - {type: structural, text: pick up the wine bottle and put it on the cabinet}
+      - {type: underspecified, text: put the bottle on the cabinet}
+  - id: 3
+    original: open the top drawer and put the bowl inside
+    paraphrases:
+      - {type: lexical, text: open the upper drawer and place the bowl inside}
+      - {type: lexical, text: pull out the top drawer and put the bowl in it}
+      - {type: structural, text: put the bowl inside the top drawer after opening it}
+      - {type: structural, text: the bowl goes in the top drawer, which you need to open first}
+      - {type: underspecified, text: put the bowl in the top drawer}
+  - id: 4
+    original: put the bowl on top of the cabinet
+    paraphrases:
+      - {type: lexical, text: place the bowl on top of the cabinet}
+      - {type: lexical, text: set the bowl on the cabinet's top}
+      - {type: structural, text: the bowl should go on top of the cabinet}
+      - {type: structural, text: pick up the bowl and put it on top of the cabinet}
+      - {type: underspecified, text: put the bowl on the cabinet}
+  - id: 5
+    original: push the plate to the front of the stove
+    paraphrases:
+      - {type: lexical, text: slide the plate to the front of the stove}
+      - {type: lexical, text: push the plate in front of the cooktop}
+      - {type: structural, text: the plate should be pushed to the front of the stove}
+      - {type: structural, text: move the plate forward until it is in front of the stove}
+      - {type: underspecified, text: push the plate toward the stove}
+  - id: 6
+    original: put the cream cheese in the bowl
+    paraphrases:
+      - {type: lexical, text: place the cream cheese in the bowl}
+      - {type: lexical, text: drop the cream cheese into the bowl}
+      - {type: structural, text: the cream cheese goes in the bowl}
+      - {type: structural, text: pick up the cream cheese and put it in the bowl}
+      - {type: underspecified, text: put the cheese in the bowl}
+  - id: 7
+    original: turn on the stove
+    paraphrases:
+      - {type: lexical, text: switch on the stove}
+      - {type: lexical, text: turn the cooktop on}
+      - {type: structural, text: the stove should be turned on}
+      - {type: structural, text: go to the stove and switch it on}
+      - {type: underspecified, text: turn on the burner}
+  - id: 8
+    original: put the bowl on the plate
+    paraphrases:
+      - {type: lexical, text: place the bowl on the plate}
+      - {type: lexical, text: set the bowl onto the plate}
+      - {type: structural, text: the bowl goes on the plate}
+      - {type: structural, text: pick up the bowl and put it on the plate}
+      - {type: underspecified, text: stack the bowl on the plate}
+  - id: 9
+    original: put the wine bottle on the rack
+    paraphrases:
+      - {type: lexical, text: place the wine bottle on the rack}
+      - {type: lexical, text: set the bottle of wine on the wine rack}
+      - {type: structural, text: the wine bottle goes on the rack}
+      - {type: structural, text: pick up the wine bottle and put it on the rack}
+      - {type: underspecified, text: put the bottle on the rack}

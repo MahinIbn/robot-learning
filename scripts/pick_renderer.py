@@ -1,24 +1,35 @@
 """Find a MuJoCo offscreen renderer that works on this machine.
 
 LIBERO renders camera images with MuJoCo. Headless machines have two options:
-  egl    - GPU rendering; needs NVIDIA's EGL driver inside the container
   osmesa - CPU (software) rendering; slower but works almost everywhere
-Some containers (e.g. Kaggle) ship CUDA but not the EGL driver, and then
-building an env segfaults. Each backend is tried in a *subprocess*, so a crash
-only kills the test, not the caller. Prints the chosen backend on the last line.
+  egl    - GPU rendering; needs NVIDIA's EGL driver inside the container
+On Kaggle, EGL segfaulted under Python 3.13 and hung for over an hour under
+Python 3.10 (probably stuck inside the driver, where even a kill signal may not
+land). So the default is to try only osmesa; pass --try-egl to test EGL first.
 
-Usage:  python scripts/pick_renderer.py      ->  last line "RENDERER=<name>"
+Each backend is tested in a separate process with its own session, output
+written to a file (not a pipe), and a hard timeout. A crash or hang therefore
+cannot block the caller: on timeout we kill the process group and move on.
+
+Usage:  python -u scripts/pick_renderer.py [--try-egl] [--out FILE]
+Prints progress live; the last line is "RENDERER=<name>" (also written to --out).
 """
 
+import argparse
 import os
+import signal
 import subprocess
 import sys
+import tempfile
+import time
 
 TEST = r"""
 import numpy as np
 from lerobot.envs.libero import LiberoEnv
 from vla_audit.goals import SUITE, load_suite
+print("building env", flush=True)
 env = LiberoEnv(load_suite(), 0, SUITE, obs_type="pixels_agent_pos", init_states=True)
+print("resetting", flush=True)
 obs, _ = env.reset(seed=0)
 def images(t):
     if isinstance(t, dict):
@@ -28,28 +39,48 @@ def images(t):
         yield t
 imgs = list(images(obs))
 assert imgs and all(i.std() > 0 for i in imgs), "no or blank images"
-print("ok", [i.shape for i in imgs])
+print("ok", [i.shape for i in imgs], flush=True)
 env.close()
 """
 
-for backend in ["egl", "osmesa"]:
+ap = argparse.ArgumentParser()
+ap.add_argument("--try-egl", action="store_true")
+ap.add_argument("--timeout", type=int, default=300)
+ap.add_argument("--out")
+args = ap.parse_args()
+
+backends = (["egl"] if args.try_egl else []) + ["osmesa"]
+chosen = "none"
+for backend in backends:
+    print(f"testing {backend} (timeout {args.timeout}s) ...", flush=True)
     # MPLBACKEND=Agg: Jupyter exports its own plotting backend, which this
     # environment doesn't have; matplotlib (imported by LIBERO) then refuses to load.
     env = dict(os.environ, MUJOCO_GL=backend, PYOPENGL_PLATFORM=backend, MPLBACKEND="Agg")
+    log = tempfile.NamedTemporaryFile("w+", suffix=f"_{backend}.log", delete=False)
+    t0 = time.time()
+    # -X faulthandler: on a segfault, print the Python stack to show where it died
+    p = subprocess.Popen([sys.executable, "-X", "faulthandler", "-c", TEST], env=env,
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                         start_new_session=True)
     try:
-        # -X faulthandler: on a segfault, print the Python stack to show where it died
-        p = subprocess.run([sys.executable, "-X", "faulthandler", "-c", TEST], env=env,
-                           capture_output=True, text=True, timeout=600)
-        ok = p.returncode == 0 and "ok" in p.stdout
-        err = [l for l in p.stderr.splitlines() if l.strip() and "warn" not in l.lower()]
-        detail = p.stdout.strip().splitlines()[-1:] if ok else err[-12:]
-        print(f"{backend:7s} exit={p.returncode}  {'WORKS' if ok else 'FAILS'}")
-        print("   " + "\n   ".join(detail))
+        code = p.wait(timeout=args.timeout)
     except subprocess.TimeoutExpired:
-        ok = False
-        print(f"{backend:7s} timed out")
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        code = "timeout"
+    log.seek(0)
+    lines = [l.rstrip() for l in log.read().splitlines() if l.strip() and "warn" not in l.lower()]
+    ok = code == 0 and any(l.startswith("ok") for l in lines)
+    print(f"{backend:7s} {'WORKS' if ok else 'FAILS'}  exit={code}  {time.time() - t0:.0f}s  log={log.name}")
+    print("   " + "\n   ".join(lines[-3:] if ok else lines[-12:]), flush=True)
     if ok:
-        print(f"RENDERER={backend}")
-        sys.exit(0)
-print("RENDERER=none")
-sys.exit(1)
+        chosen = backend
+        break
+
+if args.out:
+    with open(args.out, "w") as f:
+        f.write(chosen)
+print(f"RENDERER={chosen}")
+sys.exit(0 if chosen != "none" else 1)

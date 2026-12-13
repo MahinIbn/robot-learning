@@ -39,7 +39,7 @@ The pilot (step 5 below) measures the real number. If it comes in much higher, t
 
 | Cell | What it does | Why | What you should see |
 |---|---|---|---|
-| 1 Setup | Downloads the code, installs LeRobot + LIBERO (5–10 min) | Kaggle machines start empty each session | Last line like `lerobot 0.4.4 \| torch … \| cuda True Tesla T4` |
+| 1 Setup | Downloads the code, builds an isolated Python 3.10 environment with LeRobot + LIBERO, picks a working renderer (5–10 min) | Kaggle machines start empty each session. Kaggle's own Python 3.13 crashes the simulator, so we use the 3.10 setup that was tested locally | `python 3.10.x \| lerobot 0.4.4 \| torch 2.10.0+cu126 \| … \| cuda True Tesla T4`, then a `RENDERER=` line |
 | 2 Restore | Copies earlier results if attached | Lets long runs continue across sessions | `no previous results` the first time |
 | 3 Smoke test | 2 episodes × 20 steps | Catches setup problems (rendering, GPU) in ~2 min instead of after an hour | Two lines ending `-> none in 20 steps`. "none" is expected, since 20 steps is too short to finish a task |
 | Determinism | Same episode, different batch partners | Our comparisons need paired episodes to see the same randomness | Last line `... max\|dA\| = 0.0 <- must be 0` |

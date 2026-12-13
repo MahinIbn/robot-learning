@@ -35,11 +35,14 @@ env.close()
 for backend in ["egl", "osmesa"]:
     env = dict(os.environ, MUJOCO_GL=backend, PYOPENGL_PLATFORM=backend)
     try:
-        p = subprocess.run([sys.executable, "-c", TEST], env=env, capture_output=True,
-                           text=True, timeout=600)
+        # -X faulthandler: on a segfault, print the Python stack to show where it died
+        p = subprocess.run([sys.executable, "-X", "faulthandler", "-c", TEST], env=env,
+                           capture_output=True, text=True, timeout=600)
         ok = p.returncode == 0 and "ok" in p.stdout
-        detail = p.stdout.strip().splitlines()[-1:] if ok else (p.stderr.strip().splitlines()[-3:])
-        print(f"{backend:7s} exit={p.returncode}  {'WORKS' if ok else 'FAILS'}  {detail}")
+        err = [l for l in p.stderr.splitlines() if l.strip() and "warn" not in l.lower()]
+        detail = p.stdout.strip().splitlines()[-1:] if ok else err[-12:]
+        print(f"{backend:7s} exit={p.returncode}  {'WORKS' if ok else 'FAILS'}")
+        print("   " + "\n   ".join(detail))
     except subprocess.TimeoutExpired:
         ok = False
         print(f"{backend:7s} timed out")

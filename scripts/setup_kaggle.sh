@@ -9,7 +9,9 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 (apt-get update -qq && apt-get install -y -qq libegl1 libgl1 libosmesa6-dev ffmpeg) >/dev/null 2>&1 || true
 pip install -q uv
 # Kaggle images ship a CUDA torch; keep it, install the rest around it.
-uv pip install --system -q "lerobot[libero,smolvla]"
+# Pinned: the harness uses LeRobot internals (LiberoEnv config, processors) that
+# were renamed in later releases. 0.4.4 is the version the harness was tested on.
+uv pip install --system -q "lerobot[libero,smolvla]==0.4.4"
 uv pip install --system -q -e "$REPO_DIR"
 
 export MUJOCO_GL=egl

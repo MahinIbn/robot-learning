@@ -20,7 +20,7 @@ source "$ENV_DIR/bin/activate"
 
 uv pip install --index-strategy unsafe-best-match \
   --extra-index-url https://download.pytorch.org/whl/cpu \
-  "lerobot[libero,smolvla]"
+  "lerobot[libero,smolvla]==0.4.4"
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 uv pip install -e "$REPO_DIR[dev]"

@@ -62,6 +62,6 @@ The pilot (step 5 below) measures the real number. If it comes in much higher, t
 ## Troubleshooting
 
 - **`git clone` fails:** the repo is private, or internet is off. Make it public, or add a GitHub token as a Kaggle *Secret* and change the URL to `https://<token>@github.com/...`. Never paste a token into the notebook itself.
-- **Rendering errors mentioning EGL:** in cell 1, change both `egl` values to `osmesa` (CPU rendering: slower, but it works), and tell me.
+- **Exit code 139 (segfault) when envs are built:** the simulator's renderer is broken. Cell 1 auto-picks a working one (its output shows `RENDERER=egl` or `RENDERER=osmesa`). If it fails with "no working renderer", send me the cell output.
 - **`CUDA out of memory`:** lower `--batch-size` to 5. Use the same value for every condition, since action values depend slightly on batch size (see `lab_notebook.md`).
 - **Quota exhausted:** wait for the weekly reset. Nothing is lost, because runs resume.

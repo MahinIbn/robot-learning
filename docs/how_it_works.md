@@ -24,7 +24,7 @@ Written for someone with a CS background who is new to robotics. Read it once en
 
 **Episode and success rate.** An **episode** is one attempt: reset to an init state, then run the policy until the goal is met or 300 steps pass. The **success rate** is the fraction of episodes that met the goal. It is the main number every robot-learning paper reports.
 
-**Headless rendering (EGL / OSMesa).** The policy needs camera images, so the simulator must render even on a server with no monitor. **EGL** renders on the GPU (fast, used on Kaggle). **OSMesa** renders on the CPU (slow, used on your PC).
+**Headless rendering (EGL / OSMesa).** The policy needs camera images, so the simulator must render even on a server with no monitor. **EGL** renders on the GPU (fast). **OSMesa** renders on the CPU (slower, works almost everywhere). Kaggle's container turned out to lack NVIDIA's EGL driver, so building an env there segfaulted (exit code 139). `scripts/pick_renderer.py` now tests both in throwaway subprocesses, and the notebook uses the first one that works. The renderer is recorded in `run_settings.json` because it can shift pixel values slightly, so one study should use one renderer throughout. The policy itself still runs on the GPU either way.
 
 ---
 

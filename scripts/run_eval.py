@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata as md
 import json
+import os
 import platform
 from pathlib import Path
 
@@ -68,6 +69,8 @@ def main():
         "lerobot": md.version("lerobot"),
         "torch": md.version("torch"),
         "python": platform.python_version(),
+        # renderer changes pixel values slightly -> keep it fixed across a study
+        "mujoco_gl": os.environ.get("MUJOCO_GL"),
     }
     try:
         import torch

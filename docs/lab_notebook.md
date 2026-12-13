@@ -22,3 +22,8 @@ Dated, append-only. Record what was run, what was seen and what was decided, inc
 - Fix: pad every batch to a fixed size with throwaway copies, and keep batches homogeneous in instruction.
 - Verified: at batch size 2, episode A's actions are bit-identical with partner C (same instruction) or partner B (different instruction): max |Δ| = 0.0. Caveat: B's and A's instructions probably tokenize to the same length, so padding effects weren't really tested. Instruction-homogeneous batching stays as a safeguard.
 - **Implication beyond this project:** `lerobot-eval` success rates may depend on `--eval.batch_size`. Worth one controlled measurement (same 50 episodes at batch 1 vs 10) as a side result.
+
+## 2026-12-13 — Kaggle bring-up
+- Kaggle installed lerobot 0.7.x by default, and 0.7 renamed the `LiberoEnv` config class. Pinned `lerobot==0.4.4`, the tested version.
+- Building a LIBERO env with `MUJOCO_GL=egl` segfaults on Kaggle (exit 139): the container has CUDA but no NVIDIA EGL driver. Added `scripts/pick_renderer.py`, which tries egl, then osmesa, each in a subprocess. Locally (WSL, no GPU): egl fails, osmesa works and renders two 256×256 camera images. The renderer is now logged in `run_settings.json`.
+- Not a pre-registration deviation (no data collected yet), but all study runs must use the same renderer.

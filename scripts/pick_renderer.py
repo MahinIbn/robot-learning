@@ -33,7 +33,9 @@ env.close()
 """
 
 for backend in ["egl", "osmesa"]:
-    env = dict(os.environ, MUJOCO_GL=backend, PYOPENGL_PLATFORM=backend)
+    # MPLBACKEND=Agg: Jupyter exports its own plotting backend, which this
+    # environment doesn't have; matplotlib (imported by LIBERO) then refuses to load.
+    env = dict(os.environ, MUJOCO_GL=backend, PYOPENGL_PLATFORM=backend, MPLBACKEND="Agg")
     try:
         # -X faulthandler: on a segfault, print the Python stack to show where it died
         p = subprocess.run([sys.executable, "-X", "faulthandler", "-c", TEST], env=env,

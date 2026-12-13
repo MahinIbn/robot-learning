@@ -6,7 +6,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
-apt-get install -y -qq libegl1 libgl1 libosmesa6-dev ffmpeg >/dev/null 2>&1 || true
+(apt-get update -qq && apt-get install -y -qq libegl1 libgl1 libosmesa6-dev ffmpeg) >/dev/null 2>&1 || true
 pip install -q uv
 # Kaggle images ship a CUDA torch; keep it, install the rest around it.
 uv pip install --system -q "lerobot[libero,smolvla]"

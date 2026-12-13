@@ -8,6 +8,8 @@ LIBERO-Goal's 10 tasks share one kitchen scene, so only the instruction says whi
 
 Hypotheses, conditions, the outcome rule and the analysis plan were fixed before any data was collected: **[PREREGISTRATION.md](PREREGISTRATION.md)**. Positioning against LIBERO-PRO, LIBERO-Plus, LangGap and LIBERO-MAX: [docs/related_work.md](docs/related_work.md).
 
+New to the setup? [docs/how_it_works.md](docs/how_it_works.md) explains every concept and design decision. [docs/kaggle_guide.md](docs/kaggle_guide.md) walks through running the experiments on free Kaggle GPUs.
+
 ## Status
 
 - [x] Pre-registration

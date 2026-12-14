@@ -14,7 +14,8 @@ from vla_audit.goals import load_task_specs
 from vla_audit.rollout import Runner
 
 steps = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-dtype = sys.argv[2] if len(sys.argv) > 2 else None  # e.g. autocast_float16 (as in run_eval --dtype)
+dtype = sys.argv[2] if len(sys.argv) > 2 else None  # as run_eval --dtype
+dtype = None if dtype == "checkpoint" else dtype
 lang = [s.language for s in load_task_specs()]
 A = Episode("check", 1, 0, lang[1], 1, episode_seed(1, 0))
 B = Episode("check", 1, 1, lang[8], 8, episode_seed(1, 1))   # different instruction

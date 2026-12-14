@@ -86,4 +86,4 @@ Free tiers only: Kaggle (30 GPU-hours per week, T4/P100) for M1/M2 runs, a local
 
 | Date | Change | Reason |
 |---|---|---|
-| | | |
+| 2026-12-14 | Policy inference runs with float32 weights under `torch.autocast(float16)` (`--dtype autocast_float16`) instead of the checkpoint's bfloat16 weights. **Provisional** until a paired re-pilot (same 50 episodes and seeds as the bf16 pilot) shows no material change in success. | Made before any study data was collected (only the 50-episode pilot existed). The T4 has no bfloat16 hardware: bf16 took 3.09 s/step (batch 10), autocast-fp16 1.08 s/step. Actions vs bf16: mean \|Δ\| 0.039, below the change from re-drawing the noise seed alone (0.063). Without the change the study would need ~79 GPU-hours. |

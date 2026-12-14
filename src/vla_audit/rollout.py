@@ -135,9 +135,15 @@ class Runner:
         init_task = episodes[0].init_task
         assert all(e.init_task == init_task for e in episodes)
         B = len(episodes)
+        # Wall-clock breakdown of this batch (seconds), for finding the bottleneck.
+        tm = self.timing = dict.fromkeys(
+            ["env_build", "reset", "policy", "sim_step", "obs_format", "goal_check"], 0.0)
+        tic = time.perf_counter()
         pool = self._env_pool(init_task, B)
+        tm["env_build"] = time.perf_counter() - tic
         t_start = time.time()
 
+        tic = time.perf_counter()
         gens, obs_list, t0s = [], [], []
         for ep, (env, checker) in zip(episodes, pool):
             env.init_state_id = ep.init_idx
@@ -146,6 +152,7 @@ class Runner:
             t0s.append(checker.check_all())
             gens.append(torch.Generator().manual_seed(ep.seed))
         self.policy.reset()
+        tm["reset"] = time.perf_counter() - tic
 
         n_tasks = len(self.specs)
         first_hit = [[None] * n_tasks for _ in range(B)]
@@ -155,17 +162,26 @@ class Runner:
         active = [True] * B
 
         for step in range(1, max_steps + 1):
+            tic = time.perf_counter()
             acts = self._act(obs_list, [e.instruction for e in episodes], self._noise(gens))
+            tm["policy"] += time.perf_counter() - tic  # includes GPU sync (.cpu() in _act)
             for b, (ep, (env, checker)) in enumerate(zip(episodes, pool)):
                 if not active[b]:
                     continue
                 actions[b].append(acts[b])
-                raw_obs, _, _, _ = env._env.step(acts[b])  # raw env: no auto-reset
+                tic = time.perf_counter()
+                raw_obs, _, _, _ = env._env.step(acts[b])  # raw env: no auto-reset (physics + camera render)
+                tm["sim_step"] += time.perf_counter() - tic
+                tic = time.perf_counter()
                 obs_list[b] = env._format_raw_obs(raw_obs)
+                tm["obs_format"] += time.perf_counter() - tic
                 steps[b] = step
                 if frames is not None:
                     frames[b].append(env.render())
-                for k, ok in enumerate(checker.check_all()):
+                tic = time.perf_counter()
+                hits = checker.check_all()
+                tm["goal_check"] += time.perf_counter() - tic
+                for k, ok in enumerate(hits):
                     if ok and first_hit[b][k] is None and not t0s[b][k]:
                         first_hit[b][k] = step
                 if ep.instructed_task is not None:
@@ -174,6 +190,7 @@ class Runner:
                     active[b] = all(h is None for h in first_hit[b])
             if not any(active):
                 break
+        tm["batch_steps"] = step
 
         wall = (time.time() - t_start) / B
         out = []

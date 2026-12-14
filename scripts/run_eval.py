@@ -116,6 +116,11 @@ def main():
                 f.flush()
                 print(f"[{n}/{len(todo)}] {ep.key} -> {res.outcome} in {res.steps} steps "
                       f"({res.wall_time_s:.1f}s/ep amortized)")
+            tm = runner.timing
+            print("  batch time (s): " + "  ".join(f"{k}={v:.0f}" if k != "batch_steps" else f"{k}={v}"
+                                                  for k, v in tm.items()), flush=True)
+            with (out / "timing.jsonl").open("a") as tf:
+                tf.write(json.dumps(tm | {"init_task": batch[0].init_task, "batch_size": len(padded)}) + "\n")
     runner.close()
 
 

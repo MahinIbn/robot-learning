@@ -14,13 +14,15 @@ from vla_audit.goals import load_task_specs
 from vla_audit.rollout import Runner
 
 steps = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+dtype = sys.argv[2] if len(sys.argv) > 2 else None  # e.g. autocast_float16 (as in run_eval --dtype)
 lang = [s.language for s in load_task_specs()]
 A = Episode("check", 1, 0, lang[1], 1, episode_seed(1, 0))
 B = Episode("check", 1, 1, lang[8], 8, episode_seed(1, 1))   # different instruction
 C = Episode("check", 1, 2, lang[1], 1, episode_seed(1, 2))   # same instruction, other init
 
-r = Runner("HuggingFaceVLA/smolvla_libero")
-print("pad_language_to =", getattr(r.cfg, "pad_language_to", None),
+r = Runner("HuggingFaceVLA/smolvla_libero", dtype=dtype)
+print("dtype =", dtype or "checkpoint (bf16)",
+      "| pad_language_to =", getattr(r.cfg, "pad_language_to", None),
       "| tokenizer_max_length =", getattr(r.cfg, "tokenizer_max_length", None))
 a_alone = r.run_batch([A], steps)[0][0].actions
 a_again = r.run_batch([A], steps)[0][0].actions

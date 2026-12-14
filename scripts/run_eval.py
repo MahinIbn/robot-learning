@@ -47,27 +47,47 @@ def main():
     ap.add_argument("--max-steps", type=int, default=300)
     ap.add_argument("--video", action="store_true")
     ap.add_argument("--paraphrases", default="configs/paraphrases.yaml")
+    ap.add_argument("--num-shards", type=int, default=1,
+                    help="split the work over N processes (e.g. one per GPU)")
+    ap.add_argument("--shard", type=int, default=0, help="which part this process runs")
+    ap.add_argument("--device", default=None, help="e.g. cuda:1 (default: cuda if available)")
     args = ap.parse_args()
 
     out = Path(args.out) / args.model_tag
     (out / "actions").mkdir(parents=True, exist_ok=True)
-    log_path = out / "episodes.jsonl"
+    sfx = f".shard{args.shard}" if args.num_shards > 1 else ""
+    log_path = out / f"episodes{sfx}.jsonl"
     done = set()
-    if log_path.exists():
-        done = {json.loads(line)["key"] for line in log_path.read_text().splitlines() if line.strip()}
+    for p in out.glob("episodes*.jsonl"):  # every shard's log: resume skips all finished work
+        done |= {json.loads(line)["key"] for line in p.read_text().splitlines() if line.strip()}
 
     languages = [s.language for s in load_task_specs()]
     eps = build(args.condition, languages, args.paraphrases, args.n_init)
     if args.tasks is not None:
         eps = [e for e in eps if e.init_task in args.tasks]
-    pending = [e for e in eps if e.key not in done]
+    # Groups share an init task (one env pool) AND an instruction: instruction length
+    # changes language padding. Conditions are generated in this order already.
+    groups = []
+    for ep in eps:
+        if groups and (ep.init_task, ep.instruction) == (groups[-1][0].init_task, groups[-1][0].instruction):
+            groups[-1].append(ep)
+        else:
+            groups.append([ep])
+    groups = groups[args.shard::args.num_shards]  # this process's share (whole groups)
+    mine = [e for g in groups for e in g]
+    pending = [e for e in mine if e.key not in done]
     todo = pending[: args.max_episodes] if args.max_episodes else pending
-    print(f"{args.condition}: {len(eps)} planned, {len(eps) - len(pending)} already done, "
-          f"running {len(todo)}")
+    todo_keys = {e.key for e in todo}
+    groups = [[e for e in g if e.key in todo_keys] for g in groups]
+    groups = [g for g in groups if g]
+    print(f"{args.condition} shard {args.shard}/{args.num_shards}: {len(mine)} planned, "
+          f"{len(mine) - len(pending)} already done, running {len(todo)} in {len(groups)} groups")
+    if not todo:
+        return  # nothing left: don't spend a minute loading the model
 
     from vla_audit.rollout import Runner
 
-    runner = Runner(args.policy, n_action_steps=args.n_action_steps,
+    runner = Runner(args.policy, device=args.device, n_action_steps=args.n_action_steps,
                     dtype=None if args.dtype == "checkpoint" else args.dtype)
     settings = runner.settings() | {
         "policy": args.policy,
@@ -80,52 +100,43 @@ def main():
     try:
         import torch
         if torch.cuda.is_available():
-            settings["gpu"] = torch.cuda.get_device_name(0)
+            settings["gpu"] = torch.cuda.get_device_name(runner.device if ":" in runner.device else 0)
     except Exception:
         pass
-    (out / "run_settings.json").write_text(json.dumps(settings, indent=1))
+    settings |= {"batching": "continuous", "slots": args.batch_size,
+                 "num_shards": args.num_shards, "shard": args.shard}
+    (out / f"run_settings{sfx}.json").write_text(json.dumps(settings, indent=1))
     print(settings)
 
-    # Batches share an init task (one env pool) AND an instruction: mixing instructions
-    # changes language padding and perturbs every episode's actions (see check_pairing.py).
-    # Conditions are generated in this order already, so batches stay full.
-    batches, cur = [], []
-    for ep in todo:
-        if cur and (ep.init_task != cur[0].init_task or ep.instruction != cur[0].instruction
-                    or len(cur) == args.batch_size):
-            batches.append(cur)
-            cur = []
-        cur.append(ep)
-    if cur:
-        batches.append(cur)
-
+    # Continuous batching: --batch-size lanes; a finished episode's lane takes the next
+    # episode at once. The policy always sees exactly --batch-size inputs (its outputs
+    # depend slightly on batch SIZE, never on batch content), so every episode's actions
+    # are the same as with fixed batches, and stay paired across conditions.
     n = 0
     with log_path.open("a") as f:
-        for batch in batches:
-            # Policy outputs depend (slightly) on batch SIZE through low-precision kernels,
-            # so pad every batch to exactly --batch-size with throwaway copies; their
-            # results are discarded. This keeps episodes paired across conditions.
-            padded = batch + [batch[-1]] * (args.batch_size - len(batch))
-            results = runner.run_batch(padded, args.max_steps, args.video)[: len(batch)]
-            for ep, (res, frames) in zip(batch, results):
-                n += 1
-                safe = ep.key.replace("|", "_")
-                np.save(out / "actions" / f"{safe}.npy", res.actions)
-                if frames:
-                    import imageio.v2 as imageio
-                    (out / "videos").mkdir(exist_ok=True)
-                    imageio.mimsave(out / "videos" / f"{safe}.mp4", frames, fps=30)
-                rec = res.record() | {"key": ep.key, "condition": ep.condition, "tag": ep.tag,
-                                      "batch_size": len(batch)}
-                f.write(json.dumps(rec) + "\n")
-                f.flush()
-                print(f"[{n}/{len(todo)}] {ep.key} -> {res.outcome} in {res.steps} steps "
-                      f"({res.wall_time_s:.1f}s/ep amortized)")
+        def on_done(ep, res, frames):
+            nonlocal n
+            n += 1
+            safe = ep.key.replace("|", "_")
+            np.save(out / "actions" / f"{safe}.npy", res.actions)
+            if frames:
+                import imageio.v2 as imageio
+                (out / "videos").mkdir(exist_ok=True)
+                imageio.mimsave(out / "videos" / f"{safe}.mp4", frames, fps=30)
+            rec = res.record() | {"key": ep.key, "condition": ep.condition, "tag": ep.tag,
+                                  "slots": args.batch_size}
+            f.write(json.dumps(rec) + "\n")
+            f.flush()
+            print(f"[{n}/{len(todo)}] {ep.key} -> {res.outcome} in {res.steps} steps "
+                  f"({res.wall_time_s:.0f}s)", flush=True)
+
+        for g in groups:
+            runner.run_stream(g, args.batch_size, args.max_steps, args.video, on_done=on_done)
             tm = runner.timing
-            print("  batch time (s): " + "  ".join(f"{k}={v:.0f}" if k != "batch_steps" else f"{k}={v}"
-                                                  for k, v in tm.items()), flush=True)
-            with (out / "timing.jsonl").open("a") as tf:
-                tf.write(json.dumps(tm | {"init_task": batch[0].init_task, "batch_size": len(padded)}) + "\n")
+            print("  group time (s): " + "  ".join(
+                f"{k}={v:.0f}" if isinstance(v, float) else f"{k}={v}" for k, v in tm.items()), flush=True)
+            with (out / f"timing{sfx}.jsonl").open("a") as tf:
+                tf.write(json.dumps(tm | {"init_task": g[0].init_task, "slots": args.batch_size}) + "\n")
     runner.close()
 
 

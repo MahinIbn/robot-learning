@@ -230,6 +230,114 @@ class Runner:
             out.append((res, frames[b] if frames is not None else None))
         return out
 
+    def run_stream(self, episodes: list, slots: int, max_steps: int = MAX_STEPS,
+                   record_frames: bool = False, on_done=None, limits: dict | None = None) -> list:
+        """Continuous batching. ``slots`` lanes step in lockstep with one batched
+        forward pass per step; when a lane's episode ends, the next queued episode
+        starts in that lane at once, instead of the lane idling until the slowest
+        episode of a fixed batch finishes.
+
+        Why every episode's actions are unchanged vs ``run_batch``: the policy
+        always sees a batch of exactly ``slots`` (actions depend on batch size),
+        and an episode's actions do not depend on what else is in the batch
+        (check_pairing.py: size-2 vs size-2 with different partners = 0.0). Each
+        episode gets its own noise generator, seeded and drawn exactly as in
+        ``run_batch``. Lanes with nothing to run are filled with a copy of a live
+        lane's observation and are never stepped. Requires n_action_steps == 1,
+        so the policy holds no per-lane state between calls.
+
+        All episodes must share the init task (one env pool) and the instruction
+        (instruction length changes language padding). Calls
+        ``on_done(episode, result, frames)`` as each episode finishes; returns
+        the (episode, result, frames) triples in finishing order.
+        ``limits`` ({episode key: max steps}) is for tests: it makes episodes end
+        at different times so lane refills can be checked without long rollouts.
+        """
+        from collections import deque
+
+        assert getattr(self.cfg, "n_action_steps", 1) == 1, "slot refill needs n_action_steps=1"
+        init_task, instr = episodes[0].init_task, episodes[0].instruction
+        assert all(e.init_task == init_task and e.instruction == instr for e in episodes)
+        tm = self.timing = dict.fromkeys(
+            ["env_build", "reset", "policy", "sim_step", "obs_format", "goal_check"], 0.0)
+        tic = time.perf_counter()
+        pool = self._env_pool(init_task, min(slots, len(episodes)))
+        tm["env_build"] = time.perf_counter() - tic
+        n_tasks = len(self.specs)
+        queue = deque(episodes)
+        lanes: list[dict | None] = [None] * len(pool)
+
+        def start(i):
+            ep = queue.popleft()
+            env, checker = pool[i]
+            t = time.perf_counter()
+            env.init_state_id = ep.init_idx
+            obs, _ = env.reset(seed=ep.seed)
+            t0 = checker.check_all()
+            tm["reset"] += time.perf_counter() - t
+            lanes[i] = dict(ep=ep, obs=obs, gen=torch.Generator().manual_seed(ep.seed), t0=t0,
+                            first_hit=[None] * n_tasks, actions=[], steps=0, t_start=time.time(),
+                            frames=[] if record_frames else None)
+
+        for i in range(len(pool)):
+            if queue:
+                start(i)
+        self.policy.reset()
+        filler_gen = torch.Generator().manual_seed(0)
+        done_list, calls = [], 0
+
+        while any(lanes):
+            live = [i for i, L in enumerate(lanes) if L is not None]
+            filler = lanes[live[0]]["obs"]
+            obs_list = [lanes[i]["obs"] if i < len(lanes) and lanes[i] else filler for i in range(slots)]
+            gens = [lanes[i]["gen"] if i < len(lanes) and lanes[i] else filler_gen for i in range(slots)]
+            tic = time.perf_counter()
+            acts = self._act(obs_list, [instr] * slots, self._noise(gens))
+            tm["policy"] += time.perf_counter() - tic
+            calls += 1
+            for i in live:
+                L, (env, checker) = lanes[i], pool[i]
+                ep = L["ep"]
+                L["actions"].append(acts[i])
+                tic = time.perf_counter()
+                raw_obs, _, _, _ = env._env.step(acts[i])  # raw env: no auto-reset
+                tm["sim_step"] += time.perf_counter() - tic
+                tic = time.perf_counter()
+                L["obs"] = env._format_raw_obs(raw_obs)
+                tm["obs_format"] += time.perf_counter() - tic
+                L["steps"] += 1
+                if L["frames"] is not None:
+                    L["frames"].append(env.render())
+                tic = time.perf_counter()
+                hits = checker.check_all()
+                tm["goal_check"] += time.perf_counter() - tic
+                fh = L["first_hit"]
+                for k, ok in enumerate(hits):
+                    if ok and fh[k] is None and not L["t0"][k]:
+                        fh[k] = L["steps"]
+                if ep.instructed_task is not None:
+                    finished = fh[ep.instructed_task] is not None
+                else:  # empty/nonsense instruction: stop at the first goal reached
+                    finished = any(h is not None for h in fh)
+                if finished or L["steps"] >= (limits or {}).get(ep.key, max_steps):
+                    res = EpisodeResult(
+                        init_task=ep.init_task, init_idx=ep.init_idx, instruction=ep.instruction,
+                        instructed_task=ep.instructed_task, seed=ep.seed, steps=L["steps"],
+                        first_hit=fh, goals_true_at_t0=L["t0"],
+                        outcome=classify_outcome(fh, ep.instructed_task, L["t0"]),
+                        wall_time_s=time.time() - L["t_start"],  # latency, not cost
+                        actions=np.stack(L["actions"]).astype(np.float32),
+                    )
+                    done_list.append((ep, res, L["frames"]))
+                    if on_done is not None:
+                        on_done(ep, res, L["frames"])
+                    lanes[i] = None
+                    if queue:
+                        start(i)
+        tm["policy_calls"] = calls
+        tm["episodes"] = len(episodes)
+        return done_list
+
     def close(self):
         for pool in self._envs.values():
             for env, _ in pool:

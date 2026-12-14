@@ -87,6 +87,14 @@ So outputs depend on batch *size* (likely reduced-precision GPU/CPU math), not o
 *What:* 17 tests for the statistics, the outcome rule, condition sizes and seed pairing.
 *Why:* a statistics bug silently corrupts every number in the paper, and you'd never notice from the results alone. The tests already caught two bugs.
 
+### 13. Kept the checkpoint's number format (bfloat16), even though it is slow on the T4
+*What:* a faster format (float16 autocast, 2.9× faster) was tried and rejected.
+*Why:* in a paired re-pilot it dropped success from 42/50 to 24/50 (p ≈ 0.000008), even though per-step actions changed less than a random-seed change. In a closed loop, small *systematic* changes compound over hundreds of steps. The lesson: only closed-loop success validates a change to how the model computes.
+
+### 14. Speed-ups only if every action stays bit-identical (`run_stream`, `run_shards.py`)
+*What:* **continuous batching** means that when an episode in the batch of 10 ends, the next queued episode starts in its slot right away. Before, the batch ran until its slowest episode finished, often 300 steps while 9 slots sat idle. In addition, **two processes, one per T4** (Kaggle provides two), each take half of the (scene, instruction) groups.
+*Why:* after decision 13, any change to the model's arithmetic needs a full re-validation. Both changes avoid that. The model always sees exactly 10 inputs, and an episode's actions are proven not to depend on its batch partners. `scripts/check_stream.py` confirms identical actions on mixed-length episodes with refills (max |Δa| = 0.0). On Kaggle, the pilot re-run must reproduce all 50 episodes' outcomes *and step counts* exactly.
+
 ---
 
 ## Part 3: What happens next, and why in that order

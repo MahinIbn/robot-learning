@@ -40,6 +40,8 @@ def main():
                     help="envs stepped in lockstep with one batched forward pass")
     ap.add_argument("--n-action-steps", type=int, default=None,
                     help="override checkpoint config (deviation: must be logged)")
+    ap.add_argument("--dtype", choices=["float32", "autocast_float16", "bfloat16"], default=None,
+                    help="cast all policy weights (default: keep checkpoint dtypes, bf16)")
     ap.add_argument("--max-steps", type=int, default=300)
     ap.add_argument("--video", action="store_true")
     ap.add_argument("--paraphrases", default="configs/paraphrases.yaml")
@@ -63,7 +65,7 @@ def main():
 
     from vla_audit.rollout import Runner
 
-    runner = Runner(args.policy, n_action_steps=args.n_action_steps)
+    runner = Runner(args.policy, n_action_steps=args.n_action_steps, dtype=args.dtype)
     settings = runner.settings() | {
         "policy": args.policy,
         "lerobot": md.version("lerobot"),

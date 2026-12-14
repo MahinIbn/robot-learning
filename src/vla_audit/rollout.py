@@ -54,7 +54,8 @@ def classify_outcome(first_hit: list[int | None], instructed: int | None, t0: li
 class Runner:
     """Holds a policy and builds envs on demand (one cached env per init task)."""
 
-    def __init__(self, policy_path: str, device: str | None = None, n_action_steps: int | None = None):
+    def __init__(self, policy_path: str, device: str | None = None, n_action_steps: int | None = None,
+                 dtype: str | None = None):
         from lerobot.configs.policies import PreTrainedConfig
         from lerobot.envs.configs import LiberoEnv as LiberoEnvConfig
         from lerobot.envs.factory import make_env_pre_post_processors
@@ -68,6 +69,18 @@ class Runner:
             cfg.n_action_steps = n_action_steps
         self.policy = get_policy_class(cfg.type).from_pretrained(policy_path, config=cfg)
         self.policy.to(device).eval()
+        # SmolVLA ships its weights in bfloat16, which older GPUs (T4) lack fast
+        # hardware for. dtype="float32"/"float16" casts every weight; the model
+        # code follows the weight dtype. None keeps the checkpoint's own dtypes.
+        # "autocast_float16": float32 weights, with PyTorch picking float16 per
+        # operation where safe (T4 tensor cores), float32 elsewhere.
+        self.dtype = dtype
+        self.autocast = None
+        if dtype == "autocast_float16":
+            self.policy.to(torch.float32)
+            self.autocast = torch.float16
+        elif dtype is not None:
+            self.policy.to(getattr(torch, dtype))
         self.preprocessor, self.postprocessor = make_pre_post_processors(
             policy_cfg=cfg,
             pretrained_path=policy_path,
@@ -88,6 +101,7 @@ class Runner:
             "n_action_steps": getattr(self.cfg, "n_action_steps", None),
             "chunk_size": getattr(self.cfg, "chunk_size", None),
             "device": self.device,
+            "dtype": self.dtype or "checkpoint (bf16 weights)",
             "max_steps": MAX_STEPS,
         }
 
@@ -122,7 +136,12 @@ class Runner:
         o["task"] = list(instructions)
         o = self.env_pre(o)
         o = self.preprocessor(o)
-        a = self.policy.select_action(o, noise=noise)
+        if self.autocast is not None:
+            with torch.autocast(device_type=torch.device(self.device).type, dtype=self.autocast):
+                a = self.policy.select_action(o, noise=noise)
+            a = a.float()
+        else:
+            a = self.policy.select_action(o, noise=noise)
         a = self.postprocessor(a)
         a = self.env_post({ACTION: a})[ACTION]
         return a.to("cpu").numpy()

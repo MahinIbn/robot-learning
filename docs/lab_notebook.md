@@ -53,3 +53,9 @@ Dated, append-only. Record what was run, what was seen and what was decided, inc
 - **50/50 episodes identical to the bf16 pilot in outcome and step count**; success 42/50. The new execution path is behaviour-preserving on the study hardware.
 - Wall time 1.7 h (shards: 1.2 h and 1.7 h) vs 3.1 h. Policy ≈ 3.45 s per call (batch 10); sim ≈ 0.3 s per env-step; reset ≈ 6.5 s per episode; env build ≈ 22 s per scene. Refill was not exercised (5 episodes per group < 10 slots).
 - Projection: standard condition (50 episodes per group, mean ~140 steps) ≈ 1.5 h per group per process → ~7–8 h wall on 2 GPUs. Swap/paraphrase groups have only 10 episodes, so they gain little from refill → whole study ≈ 50 h. Next lever to test: whether mixing instructions of different token lengths in one batch leaves actions bit-identical. If so, groups can be per scene only.
+
+## 2026-12-15 — Instruction mixing within a batch: NOT bit-identical
+- Token lengths (instruction + "\n"): t1 7, t2 10, t3 10, t4 9, t5 10, t6 8, t7 5, t8 7, t9 8 (t0 cut off in the log).
+- `check_mixing.py` (CPU, 3 steps, scene 2): episode A (shortest instruction, task 7) with a same-instruction partner vs the longest-instruction partner (task 2): **max |Δa| = 0.027**. Padding to a longer length changes the matrix shapes and therefore rounding. So **groups stay per (scene, instruction)**.
+- This explains why `check_pairing.py` showed 0.0 for a "mixed" partner: tasks 1 and 8 both have 7 tokens. The caveat recorded on 2026-12-13 was correct, and instruction-homogeneous batching was a necessary safeguard, not just a precaution.
+- Possible later optimisation: mixing instructions of *equal* token length may be bit-identical (the t1/t8 case). It needs a per-pair check before use.

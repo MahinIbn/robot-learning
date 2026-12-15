@@ -59,3 +59,13 @@ Dated, append-only. Record what was run, what was seen and what was decided, inc
 - `check_mixing.py` (CPU, 3 steps, scene 2): episode A (shortest instruction, task 7) with a same-instruction partner vs the longest-instruction partner (task 2): **max |Δa| = 0.027**. Padding to a longer length changes the matrix shapes and therefore rounding. So **groups stay per (scene, instruction)**.
 - This explains why `check_pairing.py` showed 0.0 for a "mixed" partner: tasks 1 and 8 both have 7 tokens. The caveat recorded on 2026-12-13 was correct, and instruction-homogeneous batching was a necessary safeguard, not just a precaution.
 - Possible later optimisation: mixing instructions of *equal* token length may be bit-identical (the t1/t8 case). It needs a per-pair check before use.
+
+## 2026-12-15 — C1 standard (500 episodes): H1 NOT met
+- **382/500 = 76.4% (Wilson 95% CI 72.5–79.9%)**. Pre-registered band 86–96% (or 87–97% with the corrected 92% reference): **outside**. Per the pre-registration, other conditions wait until the cause is investigated.
+- Per task: t0 72%, t1 82%, t2 88%, **t3 42%**, t4 92%, t5 76%, t6 72%, t7 100%, t8 90%, **t9 50%**. All 118 failures are `none` (timeouts); no wrong-goal outcomes; no goal true at t0.
+- The run reproduced the pilot's 50 episodes exactly (step counts 50/50), so the pipeline is deterministic across sessions. Init states 5–49 alone: 75.6%. The pilot's 84% was a favourable subset.
+- **Not a time-limit artefact:** only 0.5% of successes finish after step 250, and 2.1% after 200. Task 3's latest success is at step 246.
+- Compute: 17.5 process-hours (policy 9.1 h, sim 7.3 h, reset 0.9 h), so about 8.8 h wall on 2 GPUs.
+- **What the reference really is:** the paper reports 92% (0.45B), 91% (2.25B), 88% (0.24B), each over 10 trials per task (95% CI for 92/100 ≈ 85–96%). The paper's own LIBERO ablations range from 85% to 94% on Goal. The paper trained on `physical-intelligence/libero`, and nothing ties the Hub checkpoint to Table 2. The model card has no LIBERO success numbers. It does list a third-party evaluation ("provael", LIBERO-Goal Substitution, unsafe 7/50), which **must be reviewed for overlap with C2**.
+- Code review vs LeRobot's own path: image size (256, same as `lerobot-eval`, because the 360 in `LiberoEnv` config is never passed through `gym_kwargs`), init-state selection, 10 settle steps, raw stepping, processors: all identical.
+- **Next diagnostic:** `lerobot-eval` (LeRobot's own loop) on the same Kaggle setup, init states 0–9 per task. Our harness on those 100 episodes: 76/100 (per task 4, 8, 8, 5, 10, 9, 7, 10, 10, 5). About 76 means the harness is faithful and the gap lies in checkpoint / T4 bf16 numerics / osmesa rendering. About 90 means a harness bug.
